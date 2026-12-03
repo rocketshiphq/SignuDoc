@@ -356,7 +356,7 @@ test("a new install is set up, a sender sends a PDF and a recipient signs it", a
     await page.getByRole("button", { name: "Log in" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(
-      page.getByRole("heading", { name: "No documents yet" }),
+      page.getByRole("heading", { name: "No unfiled documents" }),
     ).toBeVisible();
 
     // An ordinary account gets none of the administrator's controls.
