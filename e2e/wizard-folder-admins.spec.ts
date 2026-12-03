@@ -103,9 +103,13 @@ test("a folder admin manages the members of their own folder and nothing else", 
     await signInAsAdministrator(page);
   }
 
-  const clientFolder = await createFolder(page, "Client Contracts");
-  const teamFolder = await createFolder(page, "Team Contracts");
-  const otherFolder = await createFolder(page, "Vendor Agreements");
+  const suffix = randomUUID().slice(0, 8);
+  const clientName = `Client Contracts ${suffix}`;
+  const teamName = `Team Contracts ${suffix}`;
+  const otherName = `Vendor Agreements ${suffix}`;
+  const clientFolder = await createFolder(page, clientName);
+  const teamFolder = await createFolder(page, teamName);
+  const otherFolder = await createFolder(page, otherName);
   const members = `/${clientFolder}/members`;
 
   const lead = await signUp(browser, "Client Lead", "198.51.100.91");
@@ -237,9 +241,9 @@ test("a folder admin manages the members of their own folder and nothing else", 
       name: "Folders",
     });
 
-    await expect(folders.getByText("Client Contracts")).toBeVisible();
-    await expect(folders.getByText("Vendor Agreements")).toHaveCount(0);
-    await expect(folders.getByText("Team Contracts")).toHaveCount(0);
+    await expect(folders.getByText(clientName)).toBeVisible();
+    await expect(folders.getByText(otherName)).toHaveCount(0);
+    await expect(folders.getByText(teamName)).toHaveCount(0);
     await expect(
       folders.getByText("Folder admin", { exact: true }),
     ).toHaveCount(1);
@@ -249,7 +253,7 @@ test("a folder admin manages the members of their own folder and nothing else", 
       "Delete",
       /Make .* folder admin/,
       /Remove .* as folder admin/,
-      `Remove ${lead.email} from Client Contracts`,
+      `Remove ${lead.email} from ${clientName}`,
     ]) {
       await expect(
         lead.page.getByRole("button", { exact: true, name }),
@@ -276,7 +280,7 @@ test("a folder admin manages the members of their own folder and nothing else", 
     // The folder admin removes the member they added.
     await lead.page
       .getByRole("button", {
-        name: `Remove ${colleague.email} from Client Contracts`,
+        name: `Remove ${colleague.email} from ${clientName}`,
       })
       .click();
     await expect(folders.getByText(colleague.email)).toHaveCount(0);
@@ -285,7 +289,7 @@ test("a folder admin manages the members of their own folder and nothing else", 
     await page.goto("/settings");
 
     const clientMembers = page.getByRole("list", {
-      name: "Members of Client Contracts",
+      name: `Members of ${clientName}`,
     });
 
     await expect(
@@ -293,12 +297,12 @@ test("a folder admin manages the members of their own folder and nothing else", 
     ).toBeVisible();
     await page
       .getByRole("button", {
-        name: `Remove ${lead.email} as folder admin of Client Contracts`,
+        name: `Remove ${lead.email} as folder admin of ${clientName}`,
       })
       .click();
     await expect(
       page.getByRole("button", {
-        name: `Make ${lead.email} folder admin of Client Contracts`,
+        name: `Make ${lead.email} folder admin of ${clientName}`,
       }),
     ).toBeVisible();
     await expect(
