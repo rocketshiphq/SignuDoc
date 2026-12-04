@@ -6,6 +6,7 @@ import {
   clearRateLimitStoreForTests,
   consumeRateLimit,
   consumeRateLimitInMemory,
+  peekRateLimit,
   refundRateLimit,
 } from "./rate-limit.ts";
 
@@ -166,6 +167,24 @@ test("when the database cannot be used the limit is still enforced, from memory"
   );
   // Said once, not once per request.
   assert.equal(warn.mock.callCount(), 1);
+});
+
+test("production fails closed when the database cannot be used", async (t) => {
+  t.mock.method(console, "warn", () => undefined);
+  const { database } = fakeDatabase(() => new Error("connection refused"));
+  const input = { key: "contact:1.2.3.4", limit: 2, windowMs: MINUTE, now: START };
+
+  assert.deepEqual(
+    await consumeRateLimit(input, { database, allowMemoryFallback: false }),
+    { allowed: false, count: 3, retryAfterSeconds: 60 },
+  );
+  assert.deepEqual(
+    await peekRateLimit(
+      { key: input.key, limit: input.limit, now: START },
+      { database, allowMemoryFallback: false },
+    ),
+    { allowed: false, count: 2, retryAfterSeconds: 1 },
+  );
 });
 
 test("a refund goes to the store that counted the request", async () => {

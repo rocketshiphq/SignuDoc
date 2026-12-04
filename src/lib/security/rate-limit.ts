@@ -7,9 +7,8 @@ import { getDb, type DbExecutor } from "../db/connection.ts";
 // them is not a limit. Each check is a single statement, so two requests
 // that arrive together cannot both read the old count.
 //
-// If the database cannot be asked (no database yet, or a preview deployment
-// whose shared database does not have the table), the count is kept in this
-// instance's memory instead, which is what the app did before.
+// If the database cannot be asked, production fails closed. Local development
+// and tests retain the per-instance fallback so they can run without Postgres.
 
 export type RateLimitDecision = {
   allowed: boolean;
@@ -30,6 +29,8 @@ type RateLimitInput = {
 
 type ConsumeRateLimitOptions = {
   database?: DbExecutor;
+  /** Override only for tests; production defaults to fail closed. */
+  allowMemoryFallback?: boolean;
 };
 
 type MemoryEntry = {
@@ -109,7 +110,7 @@ export function consumeRateLimitInMemory(
   };
 }
 
-function warnAboutFallback(error: unknown) {
+function warnAboutDatabaseFailure(error: unknown) {
   const now = Date.now();
 
   if ((globalThis.__signudocRateLimitWarnedAt ?? 0) > now) {
@@ -118,9 +119,13 @@ function warnAboutFallback(error: unknown) {
 
   globalThis.__signudocRateLimitWarnedAt = now + FALLBACK_WARNING_INTERVAL_MS;
   console.warn(
-    "[rate-limit] Counting in memory because the database could not be used:",
+    "[rate-limit] The database rate-limit store could not be used:",
     error instanceof Error ? error.message : error,
   );
+}
+
+function mayUseMemoryFallback(override?: boolean): boolean {
+  return override ?? process.env.NODE_ENV !== "production";
 }
 
 /**
@@ -149,7 +154,7 @@ export async function deleteExpiredRateLimits(
  */
 export async function consumeRateLimit(
   input: RateLimitInput,
-  { database }: ConsumeRateLimitOptions = {},
+  { database, allowMemoryFallback }: ConsumeRateLimitOptions = {},
 ): Promise<RateLimitDecision> {
   const now = input.now ?? Date.now();
 
@@ -191,9 +196,17 @@ export async function consumeRateLimit(
       countedIn: "database",
     };
   } catch (error) {
-    warnAboutFallback(error);
+    warnAboutDatabaseFailure(error);
 
-    return consumeRateLimitInMemory({ ...input, now });
+    if (mayUseMemoryFallback(allowMemoryFallback)) {
+      return consumeRateLimitInMemory({ ...input, now });
+    }
+
+    return {
+      allowed: false,
+      count: input.limit + 1,
+      retryAfterSeconds: Math.max(1, Math.ceil(input.windowMs / 1000)),
+    };
   }
 }
 
@@ -205,7 +218,7 @@ type PeekRateLimitInput = Omit<RateLimitInput, "windowMs">;
  */
 export async function peekRateLimit(
   input: PeekRateLimitInput,
-  { database }: ConsumeRateLimitOptions = {},
+  { database, allowMemoryFallback }: ConsumeRateLimitOptions = {},
 ): Promise<RateLimitDecision> {
   const now = input.now ?? Date.now();
   let entry: MemoryEntry | undefined;
@@ -224,7 +237,15 @@ export async function peekRateLimit(
       ? { count: row.count, expiresAt: Number(row.expires_at) }
       : undefined;
   } catch (error) {
-    warnAboutFallback(error);
+    warnAboutDatabaseFailure(error);
+
+    if (!mayUseMemoryFallback(allowMemoryFallback)) {
+      return {
+        allowed: false,
+        count: input.limit,
+        retryAfterSeconds: 1,
+      };
+    }
 
     const memoryEntry = memoryStore.get(input.key);
 
@@ -282,7 +303,7 @@ export async function refundRateLimit(
       [hashKey(key), now],
     );
   } catch (error) {
-    warnAboutFallback(error);
+    warnAboutDatabaseFailure(error);
   }
 }
 
@@ -299,7 +320,7 @@ export async function clearRateLimit(
       [hashKey(key)],
     );
   } catch (error) {
-    warnAboutFallback(error);
+    warnAboutDatabaseFailure(error);
   }
 }
 
