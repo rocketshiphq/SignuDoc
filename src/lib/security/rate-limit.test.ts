@@ -172,7 +172,12 @@ test("when the database cannot be used the limit is still enforced, from memory"
 test("production fails closed when the database cannot be used", async (t) => {
   t.mock.method(console, "warn", () => undefined);
   const { database } = fakeDatabase(() => new Error("connection refused"));
-  const input = { key: "contact:1.2.3.4", limit: 2, windowMs: MINUTE, now: START };
+  const input = {
+    key: "contact:1.2.3.4",
+    limit: 2,
+    windowMs: MINUTE,
+    now: START,
+  };
 
   assert.deepEqual(
     await consumeRateLimit(input, { database, allowMemoryFallback: false }),
